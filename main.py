@@ -4,12 +4,14 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from database.conexion import engine
 import logging
+from routers.auth_router import router as auth_router
 
 app = FastAPI(
     title="Turtly API",
     description="Sistema universal de reservas",
     version="0.1.0"
 )
+app.include_router(auth_router)
 
 
 @app.get("/")
