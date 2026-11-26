@@ -13,6 +13,15 @@ from routers.servicio_router import router as servicio_router
 from routers.recurso_servicio_router import router as recurso_servicio_router
 from routers.horario_router import router as horario_router
 from routers.bloqueo_router import router as bloqueo_router
+from routers.disponibilidad_router import router as disponibilidad_router
+from routers.catalogo_router import router as catalogo_router
+from routers.reserva_router import (
+    router as reserva_router,
+    router_cliente as reserva_cliente_router
+)
+
+from routers.reserva_admin_router import router as reserva_admin_router
+
 
 app = FastAPI(
     title="Turtly API",
@@ -28,6 +37,11 @@ app.include_router(servicio_router)
 app.include_router(recurso_servicio_router)
 app.include_router(horario_router)
 app.include_router(bloqueo_router)
+app.include_router(disponibilidad_router)
+app.include_router(catalogo_router)
+app.include_router(reserva_router)
+app.include_router(reserva_cliente_router)
+app.include_router(reserva_admin_router)
 
 
 @app.get("/")

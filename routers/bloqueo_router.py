@@ -4,6 +4,10 @@ from fastapi import (
     APIRouter, Depends, HTTPException, status
 )
 
+from services.concurrencia_service import (
+    bloquear_establecimiento
+)
+
 from sqlalchemy.orm import Session
 
 from database.conexion import obtener_db
@@ -84,6 +88,13 @@ def registrar_bloqueo(
 
     db: Session = Depends(obtener_db)
 ):
+    if not bloquear_establecimiento(
+            db, id_establecimiento
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail="Establecimiento no encontrado"
+            )
 
     if datos.fecha_termino <= datetime.now(timezone.utc):
         raise HTTPException(
