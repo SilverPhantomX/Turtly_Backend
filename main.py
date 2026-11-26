@@ -19,8 +19,9 @@ from routers.reserva_router import (
     router as reserva_router,
     router_cliente as reserva_cliente_router
 )
-
 from routers.reserva_admin_router import router as reserva_admin_router
+from routers.imagen_router import router as imagen_router
+from routers.personal_router import router as personal_router
 
 
 app = FastAPI(
@@ -42,6 +43,8 @@ app.include_router(catalogo_router)
 app.include_router(reserva_router)
 app.include_router(reserva_cliente_router)
 app.include_router(reserva_admin_router)
+app.include_router(imagen_router)
+app.include_router(personal_router)
 
 
 @app.get("/")
