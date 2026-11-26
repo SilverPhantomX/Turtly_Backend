@@ -5,6 +5,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from database.conexion import engine
 import logging
 from routers.auth_router import router as auth_router
+from routers.categoria_router import router as categoria_router
+from routers.establecimiento_router import router as establecimiento_router
+from routers.configuracion_router import router as configuracion_router
+from routers.recurso_router import router as recurso_router
+from routers.servicio_router import router as servicio_router
+from routers.recurso_servicio_router import router as recurso_servicio_router
+from routers.horario_router import router as horario_router
+from routers.bloqueo_router import router as bloqueo_router
 
 app = FastAPI(
     title="Turtly API",
@@ -12,6 +20,14 @@ app = FastAPI(
     version="0.1.0"
 )
 app.include_router(auth_router)
+app.include_router(categoria_router)
+app.include_router(establecimiento_router)
+app.include_router(configuracion_router)
+app.include_router(recurso_router)
+app.include_router(servicio_router)
+app.include_router(recurso_servicio_router)
+app.include_router(horario_router)
+app.include_router(bloqueo_router)
 
 
 @app.get("/")
