@@ -1,3 +1,6 @@
+from fastapi import HTTPException
+from services.establecimiento_service import bloquear_establecimiento_activo, revisar_publicacion
+
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -53,6 +56,7 @@ def crear_servicio(
     datos: ServicioCrear
 ):
 
+    bloquear_establecimiento_activo(db, id_establecimiento)
     servicio = Servicio(
         id_establecimiento=id_establecimiento,
         **datos.model_dump()
@@ -65,21 +69,24 @@ def crear_servicio(
     return servicio
 
 
-def actualizar_servicio(
-    db: Session,
-    servicio: Servicio,
-    datos: ServicioActualizar
-):
-
-    cambios = datos.model_dump(exclude_unset=True)
-
-    for campo, valor in cambios.items():
-        setattr(servicio, campo, valor)
-
-    db.commit()
-    db.refresh(servicio)
-
-    return servicio
+def actualizar_servicio(db: Session, servicio: Servicio, datos: ServicioActualizar):
+    try:
+        bloquear_establecimiento_activo(db, servicio.id_establecimiento)
+        db.refresh(servicio)
+        if not servicio.activo:
+            raise HTTPException(409, "El servicio está inactivo")
+        cambios = datos.model_dump(exclude_unset=True)
+        if "duracion_minutos" in cambios and cambios["duracion_minutos"] != servicio.duracion_minutos and tiene_reservas_activas(db, servicio.id_servicio):
+            raise HTTPException(409, "No se puede cambiar la duración con reservas activas")
+        for campo, valor in cambios.items():
+            setattr(servicio, campo, valor)
+        revisar_publicacion(db, servicio.id_establecimiento)
+        db.commit()
+        db.refresh(servicio)
+        return servicio
+    except Exception:
+        db.rollback()
+        raise
 
 
 def tiene_reservas_activas(
@@ -96,30 +103,17 @@ def tiene_reservas_activas(
     return db.scalar(consulta) is not None
 
 
-def desactivar_servicio(
-    db: Session,
-    servicio: Servicio
-):
-
-    servicio.activo = False
-
-    db.flush()
-
-    servicios_activos = obtener_servicios(
-        db,
-        servicio.id_establecimiento
-    )
-
-    if not servicios_activos:
-
-        establecimiento = db.get(
-            Establecimiento,
-            servicio.id_establecimiento
-        )
-
-        establecimiento.publicado = False
-
-    db.commit()
-    db.refresh(servicio)
-
-    return servicio
+def desactivar_servicio(db: Session, servicio: Servicio):
+    try:
+        bloquear_establecimiento_activo(db, servicio.id_establecimiento)
+        db.refresh(servicio)
+        if tiene_reservas_activas(db, servicio.id_servicio):
+            raise HTTPException(409, "El servicio tiene reservas activas")
+        servicio.activo = False
+        revisar_publicacion(db, servicio.id_establecimiento)
+        db.commit()
+        db.refresh(servicio)
+        return servicio
+    except Exception:
+        db.rollback()
+        raise

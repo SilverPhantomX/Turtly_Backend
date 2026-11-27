@@ -1,3 +1,6 @@
+from fastapi import HTTPException
+from services.concurrencia_service import bloquear_establecimiento
+
 from sqlalchemy.orm import Session
 
 from models.establecimiento_model import Establecimiento
@@ -146,28 +149,25 @@ def obtener_establecimiento_privado(
     return db.scalar(consulta)
 
 
-def actualizar_establecimiento(
-    db: Session,
-    establecimiento: Establecimiento,
-    datos: EstablecimientoActualizar
-):
-
-    cambios = datos.model_dump(exclude_unset=True)
-
+def actualizar_establecimiento(db: Session, establecimiento: Establecimiento, datos: EstablecimientoActualizar):
     try:
-
+        bloquear_establecimiento_activo(db, establecimiento.id_establecimiento)
+        db.refresh(establecimiento)
+        cambios = datos.model_dump(exclude_unset=True)
+        if "zona_horaria" in cambios and cambios["zona_horaria"] != establecimiento.zona_horaria:
+            from datetime import datetime, timezone
+            from models.reserva_model import Reserva
+            if db.scalar(select(Reserva.id_reserva).where(Reserva.id_establecimiento == establecimiento.id_establecimiento, Reserva.estado.in_(["Pendiente", "Confirmada"]), Reserva.fecha_termino > datetime.now(timezone.utc)).limit(1)) is not None:
+                raise HTTPException(409, "No se puede cambiar la zona horaria con reservas activas")
         for campo, valor in cambios.items():
             setattr(establecimiento, campo, valor)
-
+        revisar_publicacion(db, establecimiento.id_establecimiento)
         db.commit()
-
+        db.refresh(establecimiento)
+        return establecimiento
     except Exception:
         db.rollback()
         raise
-
-    db.refresh(establecimiento)
-
-    return establecimiento
 
 def verificar_requisitos_publicacion(
     db: Session,
@@ -273,21 +273,39 @@ def verificar_requisitos_publicacion(
         "requisitos_pendientes": pendientes
     }
     
-def cambiar_publicacion(
-    db: Session,
-    establecimiento: Establecimiento,
-    publicado: bool
-):
-
+def cambiar_publicacion(db: Session, establecimiento: Establecimiento, publicado: bool):
     try:
-
+        bloquear_establecimiento_activo(db, establecimiento.id_establecimiento)
+        db.refresh(establecimiento)
+        if publicado:
+            requisitos = verificar_requisitos_publicacion(db, establecimiento)
+            if not requisitos["puede_publicar"]:
+                raise HTTPException(409, detail={"mensaje": "No cumple los requisitos de publicación", "requisitos_pendientes": requisitos["requisitos_pendientes"]})
         establecimiento.publicado = publicado
-
         db.commit()
         db.refresh(establecimiento)
-
+        return establecimiento
     except Exception:
         db.rollback()
         raise
 
+
+def bloquear_establecimiento_activo(db: Session, id_establecimiento: int):
+    """Bloquear antes de validar o modificar. No confirma la transacción."""
+    if not bloquear_establecimiento(db, id_establecimiento):
+        raise HTTPException(404, "Establecimiento no encontrado")
+    establecimiento = db.get(Establecimiento, id_establecimiento, populate_existing=True)
+    if not establecimiento.activo:
+        raise HTTPException(409, "El establecimiento está inactivo")
     return establecimiento
+
+
+def revisar_publicacion(db: Session, id_establecimiento: int):
+    """Revisar cambios pendientes dentro de la misma transacción."""
+    db.flush()
+    establecimiento = db.get(Establecimiento, id_establecimiento)
+    if establecimiento is None or not establecimiento.publicado:
+        return
+    db.expire(establecimiento, ["categoria"])
+    if not verificar_requisitos_publicacion(db, establecimiento)["puede_publicar"]:
+        establecimiento.publicado = False

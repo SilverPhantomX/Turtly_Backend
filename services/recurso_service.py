@@ -1,3 +1,6 @@
+from fastapi import HTTPException
+from services.establecimiento_service import bloquear_establecimiento_activo, revisar_publicacion
+
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -54,6 +57,7 @@ def crear_recurso(
     datos: RecursoCrear
 ):
 
+    bloquear_establecimiento_activo(db, id_establecimiento)
     recurso = Recurso(
         id_establecimiento=id_establecimiento,
         **datos.model_dump()
@@ -72,6 +76,7 @@ def crear_recursos_masivos(
     datos: RecursoCreacionMasiva
 ):
 
+    bloquear_establecimiento_activo(db, id_establecimiento)
     recursos = []
 
     for numero in range(
@@ -98,21 +103,24 @@ def crear_recursos_masivos(
     return recursos
 
 
-def actualizar_recurso(
-    db: Session,
-    recurso: Recurso,
-    datos: RecursoActualizar
-):
-
-    cambios = datos.model_dump(exclude_unset=True)
-
-    for campo, valor in cambios.items():
-        setattr(recurso, campo, valor)
-
-    db.commit()
-    db.refresh(recurso)
-
-    return recurso
+def actualizar_recurso(db: Session, recurso: Recurso, datos: RecursoActualizar):
+    try:
+        bloquear_establecimiento_activo(db, recurso.id_establecimiento)
+        db.refresh(recurso)
+        if not recurso.activo:
+            raise HTTPException(409, "El recurso está inactivo")
+        cambios = datos.model_dump(exclude_unset=True)
+        if "capacidad" in cambios and cambios["capacidad"] < recurso.capacidad and tiene_reservas_activas(db, recurso.id_recurso):
+            raise HTTPException(409, "No se puede reducir la capacidad con reservas activas")
+        for campo, valor in cambios.items():
+            setattr(recurso, campo, valor)
+        revisar_publicacion(db, recurso.id_establecimiento)
+        db.commit()
+        db.refresh(recurso)
+        return recurso
+    except Exception:
+        db.rollback()
+        raise
 
 
 def tiene_reservas_activas(
@@ -129,30 +137,17 @@ def tiene_reservas_activas(
     return db.scalar(consulta) is not None
 
 
-def desactivar_recurso(
-    db: Session,
-    recurso: Recurso
-):
-
-    recurso.activo = False
-
-    # Evitar mantener publicado un negocio sin recursos.
-    db.flush()
-
-    recursos_activos = obtener_recursos(
-        db,
-        recurso.id_establecimiento
-    )
-
-    if not recursos_activos:
-        establecimiento = db.get(
-            Establecimiento,
-            recurso.id_establecimiento
-        )
-
-        establecimiento.publicado = False
-
-    db.commit()
-    db.refresh(recurso)
-
-    return recurso
+def desactivar_recurso(db: Session, recurso: Recurso):
+    try:
+        bloquear_establecimiento_activo(db, recurso.id_establecimiento)
+        db.refresh(recurso)
+        if tiene_reservas_activas(db, recurso.id_recurso):
+            raise HTTPException(409, "El recurso tiene reservas activas")
+        recurso.activo = False
+        revisar_publicacion(db, recurso.id_establecimiento)
+        db.commit()
+        db.refresh(recurso)
+        return recurso
+    except Exception:
+        db.rollback()
+        raise

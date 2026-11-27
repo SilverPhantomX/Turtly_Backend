@@ -1,3 +1,6 @@
+from fastapi import HTTPException
+from services.establecimiento_service import bloquear_establecimiento_activo, revisar_publicacion
+
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -63,6 +66,11 @@ def asociar_recurso_servicio(
     id_servicio: int
 ):
 
+    bloquear_establecimiento_activo(db, id_establecimiento)
+    recurso = db.get(Recurso, id_recurso, populate_existing=True)
+    servicio = db.get(Servicio, id_servicio, populate_existing=True)
+    if (recurso is None or servicio is None or recurso.id_establecimiento != id_establecimiento or servicio.id_establecimiento != id_establecimiento or not recurso.activo or not servicio.activo):
+        raise HTTPException(409, "Recurso o servicio no disponible para asociar")
     asociacion = obtener_asociacion(
         db,
         id_establecimiento,
@@ -71,6 +79,7 @@ def asociar_recurso_servicio(
     )
 
     if asociacion is not None:
+        db.refresh(asociacion)
         asociacion.activo = True
 
     else:
@@ -138,39 +147,17 @@ def tiene_reservas_activas(
     return db.scalar(consulta) is not None
 
 
-def desactivar_asociacion(
-    db: Session,
-    asociacion: RecursoServicio
-):
-
-    asociacion.activo = False
-
-    db.flush()
-
-    consulta = (
-        select(RecursoServicio.id_recurso)
-        .join(RecursoServicio.recurso)
-        .join(RecursoServicio.servicio)
-        .where(
-            RecursoServicio.id_establecimiento ==
-            asociacion.id_establecimiento,
-            RecursoServicio.activo.is_(True),
-            Recurso.activo.is_(True),
-            Servicio.activo.is_(True)
-        )
-        .limit(1)
-    )
-
-    if db.scalar(consulta) is None:
-
-        establecimiento = db.get(
-            Establecimiento,
-            asociacion.id_establecimiento
-        )
-
-        establecimiento.publicado = False
-
-    db.commit()
-    db.refresh(asociacion)
-
-    return asociacion
+def desactivar_asociacion(db: Session, asociacion: RecursoServicio):
+    try:
+        bloquear_establecimiento_activo(db, asociacion.id_establecimiento)
+        db.refresh(asociacion)
+        if tiene_reservas_activas(db, asociacion):
+            raise HTTPException(409, "La asociación tiene reservas activas")
+        asociacion.activo = False
+        revisar_publicacion(db, asociacion.id_establecimiento)
+        db.commit()
+        db.refresh(asociacion)
+        return asociacion
+    except Exception:
+        db.rollback()
+        raise

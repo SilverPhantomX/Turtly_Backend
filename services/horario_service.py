@@ -1,3 +1,10 @@
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+from models.reserva_model import Reserva
+
+from fastapi import HTTPException
+from services.establecimiento_service import bloquear_establecimiento_activo, revisar_publicacion
+
 from datetime import time
 
 from sqlalchemy import select
@@ -92,6 +99,10 @@ def crear_horario(
     hora_cierre: time
 ):
 
+    _, recurso = bloquear_recurso_horario(db, id_recurso)
+    if not recurso.activo:
+        raise HTTPException(409, "El recurso está inactivo")
+    validar_franja(dia_semana, hora_apertura, hora_cierre)
     consulta = select(HorarioRecurso).where(
         HorarioRecurso.id_recurso == id_recurso,
         HorarioRecurso.dia_semana == dia_semana,
@@ -115,6 +126,7 @@ def crear_horario(
         )
 
     if existente:
+        db.refresh(existente)
         existente.activo = True
         return existente
 
@@ -171,29 +183,70 @@ def crear_horarios_masivos(
     return horarios
 
 
-def actualizar_horario(
-    db: Session,
-    horario: HorarioRecurso,
-    cambios: dict
-):
+def actualizar_horario(db: Session, horario: HorarioRecurso, cambios: dict):
+    try:
+        establecimiento, recurso = bloquear_recurso_horario(db, horario.id_recurso)
+        db.refresh(horario)
+        if not recurso.activo or not horario.activo:
+            raise HTTPException(409, "El recurso o el horario está inactivo")
+        dia = cambios.get("dia_semana", horario.dia_semana)
+        apertura = cambios.get("hora_apertura", horario.hora_apertura)
+        cierre = cambios.get("hora_cierre", horario.hora_cierre)
+        validar_franja(dia, apertura, cierre)
+        if existe_superposicion(db, horario.id_recurso, dia, apertura, cierre, excluir_id=horario.id_horario):
+            raise HTTPException(409, "Existe un horario superpuesto")
+        for campo, valor in cambios.items():
+            setattr(horario, campo, valor)
+        proteger_reservas_horario(db, establecimiento, horario.id_recurso)
+        revisar_publicacion(db, establecimiento.id_establecimiento)
+        db.commit()
+        db.refresh(horario)
+        return horario
+    except Exception:
+        db.rollback()
+        raise
 
-    for campo, valor in cambios.items():
-        setattr(horario, campo, valor)
 
-    db.commit()
-    db.refresh(horario)
+def desactivar_horario(db: Session, horario: HorarioRecurso):
+    try:
+        establecimiento, _ = bloquear_recurso_horario(db, horario.id_recurso)
+        db.refresh(horario)
+        horario.activo = False
+        proteger_reservas_horario(db, establecimiento, horario.id_recurso)
+        revisar_publicacion(db, establecimiento.id_establecimiento)
+        db.commit()
+        db.refresh(horario)
+        return horario
+    except Exception:
+        db.rollback()
+        raise
 
-    return horario
+
+def bloquear_recurso_horario(db: Session, id_recurso: int):
+    id_establecimiento = db.scalar(select(Recurso.id_establecimiento).where(Recurso.id_recurso == id_recurso))
+    if id_establecimiento is None:
+        raise HTTPException(404, "Recurso no encontrado")
+    establecimiento = bloquear_establecimiento_activo(db, id_establecimiento)
+    recurso = db.get(Recurso, id_recurso, populate_existing=True)
+    return establecimiento, recurso
 
 
-def desactivar_horario(
-    db: Session,
-    horario: HorarioRecurso
-):
+def validar_franja(dia, apertura, cierre):
+    if dia is None or not 1 <= dia <= 7 or apertura is None or cierre is None or apertura.tzinfo is not None or cierre.tzinfo is not None or apertura >= cierre:
+        raise HTTPException(422, "Horario inválido: usa horas locales sin zona horaria y cierre posterior a apertura")
 
-    horario.activo = False
 
-    db.commit()
-    db.refresh(horario)
-
-    return horario
+def proteger_reservas_horario(db: Session, establecimiento, id_recurso: int):
+    # Validar que cada reserva activa siga cubierta por una franja semanal completa.
+    db.flush()
+    zona = ZoneInfo(establecimiento.zona_horaria)
+    franjas = db.scalars(select(HorarioRecurso).where(HorarioRecurso.id_recurso == id_recurso, HorarioRecurso.activo.is_(True))).all()
+    reservas = db.scalars(select(Reserva).where(Reserva.id_recurso == id_recurso, Reserva.id_establecimiento == establecimiento.id_establecimiento, Reserva.estado.in_(["Pendiente", "Confirmada"]), Reserva.fecha_termino > datetime.now(timezone.utc))).all()
+    afectadas = []
+    for reserva in reservas:
+        inicio = reserva.fecha_inicio.astimezone(zona)
+        fin = reserva.fecha_termino.astimezone(zona)
+        if not any(inicio.date() == fin.date() and h.dia_semana == inicio.isoweekday() and h.hora_apertura <= inicio.time() and fin.time() <= h.hora_cierre for h in franjas):
+            afectadas.append(reserva.id_reserva)
+    if afectadas:
+        raise HTTPException(409, detail={"mensaje": "El cambio deja reservas activas fuera del horario", "reservas": afectadas})
