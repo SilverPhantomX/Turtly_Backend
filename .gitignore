@@ -9,3 +9,4 @@ prueba_db.py
 *.sql
 *.log
 prueba_seguridad.py
+coverage.json
