@@ -624,3 +624,39 @@ def reserva_finalizada_en_tiempo(db, reserva_confirmada):
     db.refresh(registro)
 
     return id_res
+
+@pytest.fixture
+def crear_imagen(client, propietario, establecimiento):
+
+    def crear(
+        descripcion="Imagen de prueba",
+        orden=0,
+        es_portada=False
+    ):
+
+        id_est = establecimiento["id_establecimiento"]
+
+        respuesta = client.post(
+            f"/establecimientos/{id_est}/imagenes",
+            headers=propietario["headers"],
+            json={
+                "imagen_url": (
+                    f"https://placehold.co/1200x800/png?text=Imagen{orden}"
+                ),
+                "descripcion": descripcion,
+                "orden": orden,
+                "es_portada": es_portada
+            }
+        )
+
+        assert respuesta.status_code == 201, respuesta.text
+
+        return respuesta.json()
+
+    return crear
+
+
+@pytest.fixture
+def imagen(crear_imagen):
+
+    return crear_imagen(es_portada=True)
