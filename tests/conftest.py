@@ -9,6 +9,7 @@ os.environ["DB_NAME"] = "turtly_db_test"
 from fastapi.testclient import TestClient
 from datetime import datetime, timedelta, time
 from zoneinfo import ZoneInfo
+from models.reserva_model import Reserva
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -604,3 +605,22 @@ def escenario_automatico(
         "mediana": recurso,
         "grande": sala_grande
     }
+    
+@pytest.fixture
+def reserva_finalizada_en_tiempo(db, reserva_confirmada):
+
+    id_res = reserva_confirmada["id_reserva"]
+
+    registro = db.get(Reserva, id_res)
+
+    assert registro is not None
+
+    ahora = datetime.now(ZoneInfo("America/Santiago"))
+
+    registro.fecha_inicio = ahora - timedelta(hours=2)
+    registro.fecha_termino = ahora - timedelta(hours=1)
+
+    db.commit()
+    db.refresh(registro)
+
+    return id_res
