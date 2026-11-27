@@ -464,3 +464,143 @@ def crear_bloqueo(
 def bloqueo(crear_bloqueo, recurso):
 
     return crear_bloqueo(recurso["id_recurso"])
+
+@pytest.fixture
+def crear_reserva(
+    client,
+    establecimiento_publicado,
+    recurso,
+    servicio,
+    inicio_reserva
+):
+
+    def crear(
+        usuario,
+        inicio=None,
+        id_recurso=None,
+        cantidad_personas=2,
+        automatica=False
+    ):
+
+        id_est = establecimiento_publicado["id_establecimiento"]
+
+        datos = {
+            "id_servicio": servicio["id_servicio"],
+            "fecha_inicio": (
+                inicio or inicio_reserva
+            ).isoformat(),
+            "cantidad_personas": cantidad_personas,
+            "motivo": "Reserva de prueba"
+        }
+
+        if not automatica:
+
+            datos["id_recurso"] = (
+                id_recurso if id_recurso is not None
+                else recurso["id_recurso"]
+            )
+
+        return client.post(
+            f"/establecimientos/{id_est}/reservas",
+            headers=usuario["headers"],
+            json=datos
+        )
+
+    return crear
+
+@pytest.fixture
+def reserva(crear_reserva, cliente):
+
+    respuesta = crear_reserva(cliente)
+
+    assert respuesta.status_code == 201, respuesta.text
+
+    return respuesta.json()
+
+@pytest.fixture
+def reserva_confirmada(
+    client,
+    propietario,
+    establecimiento_publicado,
+    crear_reserva,
+    cliente
+):
+
+    id_est = establecimiento_publicado["id_establecimiento"]
+
+    configuracion = client.patch(
+        f"/establecimientos/{id_est}/configuracion",
+        headers=propietario["headers"],
+        json={
+            "confirmacion_automatica": True,
+            "requiere_codigo_acceso": True
+        }
+    )
+
+    assert configuracion.status_code == 200, configuracion.text
+
+    respuesta = crear_reserva(cliente)
+
+    assert respuesta.status_code == 201, respuesta.text
+
+    return respuesta.json()
+
+@pytest.fixture
+def escenario_automatico(
+    client,
+    propietario,
+    establecimiento_publicado,
+    recurso,
+    servicio,
+    crear_recurso,
+    crear_horario,
+    fecha_reserva
+):
+
+    id_est = establecimiento_publicado["id_establecimiento"]
+
+    sala_pequena = crear_recurso(
+        nombre="Sala pequena",
+        capacidad=2
+    )
+
+    sala_grande = crear_recurso(
+        nombre="Sala grande",
+        capacidad=10
+    )
+
+    for sala in (sala_pequena, sala_grande):
+
+        respuesta = client.post(
+            f"/establecimientos/{id_est}/asociaciones",
+            headers=propietario["headers"],
+            json={
+                "id_recurso": sala["id_recurso"],
+                "id_servicio": servicio["id_servicio"]
+            }
+        )
+
+        assert respuesta.status_code == 200, respuesta.text
+
+        crear_horario(
+            sala["id_recurso"],
+            dia=fecha_reserva.isoweekday(),
+            apertura="09:00:00",
+            cierre="18:00:00"
+        )
+
+    configuracion = client.patch(
+        f"/establecimientos/{id_est}/configuracion",
+        headers=propietario["headers"],
+        json={
+            "modo_asignacion": "automatica"
+        }
+    )
+
+    assert configuracion.status_code == 200, configuracion.text
+
+    return {
+        "pequena": sala_pequena,
+        "mediana": recurso,
+        "grande": sala_grande
+    }
