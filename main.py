@@ -3,6 +3,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from database.conexion import engine
+from config.settings import settings
 import logging
 from routers.auth_router import router as auth_router
 from routers.categoria_router import router as categoria_router
@@ -29,7 +30,8 @@ from routers.reactivacion_router import (
 
 
 app = FastAPI(
-    title="Turtly API",
+    title=settings.APP_NAME,
+    debug=settings.APP_DEBUG,
     description="Sistema universal de reservas",
     version="0.1.0"
 )

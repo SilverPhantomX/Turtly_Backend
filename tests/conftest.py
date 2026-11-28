@@ -4,7 +4,9 @@ import pytest
 from uuid import uuid4
 
 # Configurar la base ANTES de importar el backend.
+os.environ["APP_ENV"] = "testing"
 os.environ["DB_NAME"] = "turtly_db_test"
+os.environ["APP_DEBUG"] = "false"
 
 from fastapi.testclient import TestClient
 from datetime import datetime, timedelta, time

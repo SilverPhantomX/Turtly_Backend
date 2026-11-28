@@ -1,12 +1,31 @@
-.venv/
-__pycache__/
-*.pyc
-.env
-.env.*
-!.env.example
 .vscode/
 prueba_db.py
 *.sql
-*.log
 prueba_seguridad.py
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Entorno virtual
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Pruebas y cobertura
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
 coverage.json
+
+# Registros
+logs/
+*.log
+
+# Certificados y claves privadas
+*.pem
+*.key
