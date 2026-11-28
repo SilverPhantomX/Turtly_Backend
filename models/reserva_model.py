@@ -1,3 +1,4 @@
+from sqlalchemy import Column, DateTime, Index, text
 from datetime import datetime
 from decimal import Decimal
 from sqlalchemy import (
@@ -19,6 +20,11 @@ class Reserva(Base):
     __tablename__ = "reservas"
 
     __table_args__ = (
+        CheckConstraint(
+            "(fecha_ingreso IS NULL) = (id_usuario_ingreso IS NULL)",
+            name="ck_reservas_ingreso_completo"
+        ),
+        Index("ix_reservas_pendientes_expiracion", "fecha_expiracion", postgresql_where=text("estado = 'Pendiente'")),
         ForeignKeyConstraint(
             ["id_establecimiento", "id_recurso"],
             ["recursos.id_establecimiento", "recursos.id_recurso"]
@@ -35,8 +41,7 @@ class Reserva(Base):
         CheckConstraint("cantidad_personas > 0"),
         CheckConstraint("precio >= 0"),
         CheckConstraint(
-            "estado IN ('Pendiente', 'Confirmada', "
-            "'Cancelada', 'Finalizada', 'Rechazada', 'No asistió')"
+            "estado IN ('Pendiente', 'Confirmada', 'Cancelada', 'Finalizada', 'Rechazada', 'No asistió', 'Expirada')"
         ),
         UniqueConstraint("codigo_acceso"),
         ExcludeConstraint(
@@ -119,10 +124,18 @@ class Reserva(Base):
 
     motivo_cancelacion: Mapped[str | None] = mapped_column(Text)
 
-    usuario: Mapped[Usuario] = relationship()
+    fecha_ingreso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    id_usuario_ingreso: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id_usuario", name="fk_reservas_usuario_ingreso")
+    )
+
+    usuario: Mapped[Usuario] = relationship(foreign_keys=[id_usuario])
 
     establecimiento: Mapped[Establecimiento] = relationship()
 
     recurso: Mapped[Recurso] = relationship(viewonly=True)
 
     servicio: Mapped[Servicio] = relationship(viewonly=True)
+    fecha_expiracion = Column(DateTime(timezone=True), nullable=True)
+    fecha_expirada = Column(DateTime(timezone=True), nullable=True)

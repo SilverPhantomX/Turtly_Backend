@@ -1,8 +1,19 @@
+from services.expiracion_service import (
+    calcular_fecha_expiracion,
+    reserva_vencida,
+    aplicar_expiracion,
+    expirar_reservas_establecimiento
+)
 import secrets
 
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy.orm import joinedload
+from services.auditoria_service import (
+    registrar_evento,
+    AccionAuditoria,
+    EntidadAuditoria
+)
 
 from fastapi import HTTPException
 
@@ -105,6 +116,14 @@ def crear_reserva(
                 status_code=404,
                 detail="Establecimiento no disponible"
             )
+
+        # EXPIRAR RESERVAS VENCIDAS
+
+        expirar_reservas_establecimiento(
+            db,
+            id_establecimiento
+        )
+
 
         # 3. OBTENER CONFIGURACIÓN
 
@@ -281,6 +300,11 @@ def crear_reserva(
 
         # 14. GENERAR CÓDIGO DE ACCESO
 
+        fecha_expiracion = (
+            calcular_fecha_expiracion(ahora, inicio, configuracion.tiempo_confirmacion_minutos)
+            if estado == "Pendiente" else None
+        )
+
         codigo = None
 
         if (
@@ -309,6 +333,7 @@ def crear_reserva(
             observaciones=datos.observaciones,
 
             estado=estado,
+            fecha_expiracion=fecha_expiracion,
 
             precio=servicio.precio,
             moneda=servicio.moneda,
@@ -322,7 +347,25 @@ def crear_reserva(
         )
 
         db.add(reserva)
+        
+        db.flush()
+        
+        registrar_evento(
+            db=db,
+            accion=AccionAuditoria.RESERVA_CREADA,
+            entidad=EntidadAuditoria.RESERVA,
+            id_entidad=reserva.id_reserva,
+            id_usuario=id_usuario,
+            id_establecimiento=id_establecimiento,
+            detalles={
+                "estado_nuevo": reserva.estado,
+                "id_recurso": reserva.id_recurso,
+                "id_servicio": reserva.id_servicio
+            }
+        )
+        
         db.commit()
+        
         db.refresh(reserva)
 
         return reserva
@@ -474,6 +517,7 @@ def obtener_resumen_reservas(
         "finalizadas": resultados.get("Finalizada", 0),
         "rechazadas": resultados.get("Rechazada", 0),
         "no_asistio": resultados.get("No asistió", 0),
+        "expiradas": resultados.get("Expirada", 0),
         "proximas": proximas
     }
     
@@ -481,17 +525,36 @@ def aplicar_cancelacion(
     db: Session,
     reserva: Reserva,
     motivo: str | None,
-    ahora: datetime
+    ahora: datetime,
+    id_operador: int
 ):
 
+    estado_anterior = reserva.estado
+
     reserva.estado = "Cancelada"
+
     reserva.fecha_cancelacion = ahora
+
     reserva.motivo_cancelacion = motivo
 
-    # Invalidar el código de acceso.
     reserva.codigo_acceso = None
 
+    registrar_evento(
+        db=db,
+        accion=AccionAuditoria.RESERVA_CANCELADA,
+        entidad=EntidadAuditoria.RESERVA,
+        id_entidad=reserva.id_reserva,
+        id_usuario=id_operador,
+        id_establecimiento=reserva.id_establecimiento,
+        detalles={
+            "estado_anterior": estado_anterior,
+            "estado_nuevo": "Cancelada",
+            "id_usuario_afectado": reserva.id_usuario
+        }
+    )
+
     db.commit()
+
     db.refresh(reserva)
 
     return reserva
@@ -535,6 +598,10 @@ def cancelar_reserva_cliente(
                 detail="Reserva no encontrada"
             )
 
+        db.refresh(reserva)
+        if reserva.fecha_ingreso is not None:
+            raise HTTPException(status_code=409, detail="La reserva ya tiene un ingreso registrado")
+
         if reserva.estado not in ESTADOS_ACTIVOS:
             raise HTTPException(
                 status_code=409,
@@ -542,6 +609,20 @@ def cancelar_reserva_cliente(
             )
 
         ahora = datetime.now(timezone.utc)
+        if reserva_vencida(reserva, ahora):
+
+            aplicar_expiracion(
+                db,
+                reserva,
+                ahora
+            )
+
+            db.commit()
+
+            raise HTTPException(
+                status_code=409,
+                detail="La reserva ha expirado"
+            )
 
         if reserva.fecha_inicio <= ahora:
             raise HTTPException(
@@ -580,7 +661,8 @@ def cancelar_reserva_cliente(
             db,
             reserva,
             datos.motivo_cancelacion,
-            ahora
+            ahora,
+            id_operador=id_usuario
         )
 
     except Exception:
@@ -591,7 +673,9 @@ def cancelar_reserva_admin(
     db: Session,
     id_establecimiento: int,
     id_reserva: int,
-    datos: ReservaCancelar
+    datos: ReservaCancelar,
+    *,
+    id_operador: int
 ):
 
     try:
@@ -613,6 +697,10 @@ def cancelar_reserva_admin(
                 detail="Reserva no encontrada"
             )
 
+        db.refresh(reserva)
+        if reserva.fecha_ingreso is not None:
+            raise HTTPException(status_code=409, detail="La reserva ya tiene un ingreso registrado")
+
         if reserva.estado not in ESTADOS_ACTIVOS:
             raise HTTPException(
                 status_code=409,
@@ -620,6 +708,20 @@ def cancelar_reserva_admin(
             )
 
         ahora = datetime.now(timezone.utc)
+        if reserva_vencida(reserva, ahora):
+
+            aplicar_expiracion(
+                db,
+                reserva,
+                ahora
+            )
+        
+            db.commit()
+        
+            raise HTTPException(
+                status_code=409,
+                detail="La reserva ha expirado"
+            )
 
         if reserva.fecha_inicio <= ahora:
             raise HTTPException(
@@ -637,8 +739,9 @@ def cancelar_reserva_admin(
             db,
             reserva,
             datos.motivo_cancelacion,
-            ahora
-        )
+            ahora,
+            id_operador=id_operador
+            )
 
     except Exception:
         db.rollback()
@@ -714,6 +817,7 @@ def obtener_resumen_establecimiento(db: Session, id_establecimiento: int):
         "finalizadas": resultados.get("Finalizada", 0),
         "rechazadas": resultados.get("Rechazada", 0),
         "no_asistio": resultados.get("No asistió", 0),
+        "expiradas": resultados.get("Expirada", 0),
         "proximas": proximas
     }
     
@@ -721,7 +825,9 @@ def actualizar_estado_reserva(
     db: Session,
     id_establecimiento: int,
     id_reserva: int,
-    datos: ReservaEstadoActualizar
+    datos: ReservaEstadoActualizar,
+    *,
+    id_operador: int
 ):
 
     try:
@@ -754,8 +860,27 @@ def actualizar_estado_reserva(
                 detail="Reserva no encontrada"
             )
 
+        db.refresh(reserva)
+        if reserva.fecha_ingreso is not None and datos.estado == "No asistió":
+            raise HTTPException(status_code=409, detail="La reserva ya tiene un ingreso registrado")
+
         ahora = datetime.now(timezone.utc)
         nuevo_estado = datos.estado
+        estado_anterior = reserva.estado
+        if reserva_vencida(reserva, ahora):
+
+            aplicar_expiracion(
+                db,
+                reserva,
+                ahora
+            )
+
+            db.commit()
+
+            raise HTTPException(
+                status_code=409,
+                detail="El plazo de confirmación de la reserva ha expirado"
+            )
 
         # 3. CONFIRMAR RESERVA
 
@@ -853,8 +978,29 @@ def actualizar_estado_reserva(
         # 7. ACTUALIZAR ESTADO
 
         reserva.estado = nuevo_estado
+        acciones = {
+            "Confirmada": AccionAuditoria.RESERVA_CONFIRMADA,
+            "Rechazada": AccionAuditoria.RESERVA_RECHAZADA,
+            "Finalizada": AccionAuditoria.RESERVA_FINALIZADA,
+            "No asistió": AccionAuditoria.RESERVA_NO_ASISTIO
+        }
+
+        registrar_evento(
+            db=db,
+            accion=acciones[nuevo_estado],
+            entidad=EntidadAuditoria.RESERVA,
+            id_entidad=reserva.id_reserva,
+            id_usuario=id_operador,
+            id_establecimiento=id_establecimiento,
+            detalles={
+                "estado_anterior": estado_anterior,
+                "estado_nuevo": nuevo_estado,
+                "id_usuario_afectado": reserva.id_usuario
+            }
+        )
 
         db.commit()
+
         db.refresh(reserva)
 
         return reserva

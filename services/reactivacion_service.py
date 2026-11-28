@@ -1,5 +1,9 @@
 from datetime import datetime, timezone
 
+from services.auditoria_service import (
+    registrar_evento, AccionAuditoria, EntidadAuditoria
+)
+
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -124,8 +128,29 @@ def cambiar_estado_establecimiento(
                     detail="El establecimiento tiene reservas activas"
                 )
 
+        publicado_anterior = establecimiento.publicado
         establecimiento.activo = activo
         establecimiento.publicado = False
+
+        registrar_evento(
+            db=db,
+            accion=(AccionAuditoria.ESTABLECIMIENTO_REACTIVADO
+                    if activo else AccionAuditoria.ESTABLECIMIENTO_DESACTIVADO),
+            entidad=EntidadAuditoria.ESTABLECIMIENTO,
+            id_entidad=id_establecimiento,
+            id_usuario=id_usuario,
+            id_establecimiento=id_establecimiento,
+            detalles={"activo_anterior": not activo, "activo_nuevo": activo,
+                      "publicado_anterior": publicado_anterior, "publicado_nuevo": False}
+        )
+        if publicado_anterior:
+            registrar_evento(
+                db=db, accion=AccionAuditoria.ESTABLECIMIENTO_DESPUBLICADO,
+                entidad=EntidadAuditoria.ESTABLECIMIENTO,
+                id_entidad=id_establecimiento, id_usuario=id_usuario,
+                id_establecimiento=id_establecimiento,
+                detalles={"publicado_anterior": True, "publicado_nuevo": False}
+            )
 
         db.commit()
         db.refresh(establecimiento)
@@ -186,7 +211,18 @@ def reactivar_elemento(
                 detail="Elemento no encontrado"
             )
 
-        elemento.activo = True
+        if not elemento.activo:
+            elemento.activo = True
+            accion, entidad = {
+                Recurso: (AccionAuditoria.RECURSO_REACTIVADO, EntidadAuditoria.RECURSO),
+                Servicio: (AccionAuditoria.SERVICIO_REACTIVADO, EntidadAuditoria.SERVICIO),
+            }[modelo]
+            registrar_evento(
+                db=db, accion=accion, entidad=entidad,
+                id_entidad=identificador, id_usuario=id_usuario,
+                id_establecimiento=id_establecimiento,
+                detalles={"activo_anterior": False, "activo_nuevo": True}
+            )
 
         db.commit()
         db.refresh(elemento)
@@ -314,7 +350,14 @@ def reactivar_horario(
                 detail="El horario se superpone con otro horario activo"
             )
 
-        horario.activo = True
+        if not horario.activo:
+            horario.activo = True
+            registrar_evento(
+                db=db, accion=AccionAuditoria.HORARIO_REACTIVADO,
+                entidad=EntidadAuditoria.HORARIO, id_entidad=id_horario,
+                id_usuario=id_usuario, id_establecimiento=id_establecimiento,
+                detalles={"activo_anterior": False, "activo_nuevo": True}
+            )
 
         db.commit()
         db.refresh(horario)
@@ -397,6 +440,12 @@ def reactivar_imagen(
 
             imagen.activo = True
             imagen.es_portada = False
+            registrar_evento(
+                db=db, accion=AccionAuditoria.IMAGEN_REACTIVADA,
+                entidad=EntidadAuditoria.IMAGEN, id_entidad=id_imagen,
+                id_usuario=id_usuario, id_establecimiento=id_establecimiento,
+                detalles={"activo_anterior": False, "activo_nuevo": True}
+            )
 
         db.commit()
         db.refresh(imagen)
@@ -511,7 +560,14 @@ def reactivar_bloqueo(
                 }
             )
 
-        bloqueo.activo = True
+        if not bloqueo.activo:
+            bloqueo.activo = True
+            registrar_evento(
+                db=db, accion=AccionAuditoria.BLOQUEO_REACTIVADO,
+                entidad=EntidadAuditoria.BLOQUEO, id_entidad=id_bloqueo,
+                id_usuario=id_usuario, id_establecimiento=id_establecimiento,
+                detalles={"activo_anterior": False, "activo_nuevo": True}
+            )
 
         db.commit()
         db.refresh(bloqueo)

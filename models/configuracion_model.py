@@ -1,3 +1,4 @@
+from sqlalchemy import Column, Integer, CheckConstraint
 from sqlalchemy import (
     String, Boolean, Integer, Text,
     ForeignKey, CheckConstraint
@@ -11,6 +12,7 @@ class ConfiguracionEstablecimiento(Base):
     __tablename__ = "configuracion_establecimiento"
 
     __table_args__ = (
+        CheckConstraint("tiempo_confirmacion_minutos BETWEEN 1 AND 10080", name="tiempo_confirmacion_valido"),
         CheckConstraint("horas_limite_cancelacion >= 0"),
         CheckConstraint("anticipacion_minima_minutos >= 0"),
         CheckConstraint("anticipacion_maxima_dias > 0"),
@@ -85,3 +87,4 @@ class ConfiguracionEstablecimiento(Base):
     )
 
     establecimiento: Mapped[Establecimiento] = relationship()
+    tiempo_confirmacion_minutos = Column(Integer, nullable=False, default=60, server_default="60")

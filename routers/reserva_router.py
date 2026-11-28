@@ -76,7 +76,7 @@ def listar_mis_reservas(
         "Cancelada",
         "Finalizada",
         "Rechazada",
-        "No asistió"
+        "No asistió", "Expirada"
     ] | None = None,
 
     solo_proximas: bool = False,

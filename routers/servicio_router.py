@@ -75,7 +75,8 @@ def registrar_servicio(
         return crear_servicio(
             db,
             id_establecimiento,
-            datos
+            datos,
+            id_operador=membresia.id_usuario
         )
 
     except IntegrityError:
@@ -169,7 +170,7 @@ def editar_servicio(
             )
 
     try:
-        return actualizar_servicio(db, servicio, datos)
+        return actualizar_servicio(db, servicio, datos, id_operador=membresia.id_usuario)
 
     except IntegrityError:
         db.rollback()
@@ -215,4 +216,4 @@ def desactivar_servicio_endpoint(
             detail="El servicio tiene reservas activas"
         )
 
-    return desactivar_servicio(db, servicio)
+    return desactivar_servicio(db, servicio, id_operador=membresia.id_usuario)

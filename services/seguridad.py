@@ -7,6 +7,8 @@ from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
 
 from config.settings import settings
+import secrets
+import hashlib
 
 
 SECRET_KEY = settings.JWT_SECRET_KEY.get_secret_value()
@@ -49,7 +51,10 @@ def verificar_contrasena(
         return False
 
 
-def generar_token(id_usuario: int) -> str:
+def generar_token(
+    id_usuario: int,
+    id_sesion: UUID | None = None
+) -> str:
 
     if type(id_usuario) is not int or id_usuario <= 0:
 
@@ -71,6 +76,10 @@ def generar_token(id_usuario: int) -> str:
         "jti": str(uuid4()),
         "type": "access"
     }
+
+    if id_sesion is not None:
+
+        datos["sid"] = str(id_sesion)
 
     return jwt.encode(
         datos,
@@ -154,6 +163,49 @@ def decodificar_token(token: str) -> int | None:
         TypeError,
         AttributeError,
         OverflowError
+    ):
+
+        return None
+    
+def generar_refresh_token() -> str:
+
+    return secrets.token_urlsafe(48)
+
+
+def hash_refresh_token(token: str) -> str:
+
+    return hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+
+def obtener_identidad_token(
+    token: str
+) -> tuple[int, UUID] | None:
+
+    id_usuario = decodificar_token(token)
+
+    if id_usuario is None:
+
+        return None
+
+    try:
+
+        datos = jwt.decode(
+            token,
+            options={"verify_signature": False}
+        )
+
+        id_sesion = UUID(datos["sid"])
+
+        return id_usuario, id_sesion
+
+    except (
+        jwt.InvalidTokenError,
+        KeyError,
+        ValueError,
+        TypeError,
+        AttributeError
     ):
 
         return None

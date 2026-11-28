@@ -206,7 +206,8 @@ def editar_establecimiento(
     return actualizar_establecimiento(
         db,
         establecimiento,
-        datos
+        datos,
+        id_operador=membresia.id_usuario
     )
     
 @router.get(
@@ -287,7 +288,8 @@ def publicar_establecimiento(
     return cambiar_publicacion(
         db,
         establecimiento,
-        True
+        True,
+        id_operador=membresia.id_usuario
     )
     
 @router.patch(
@@ -318,5 +320,6 @@ def despublicar_establecimiento(
     return cambiar_publicacion(
         db,
         establecimiento,
-        False
+        False,
+        id_operador=membresia.id_usuario
     )

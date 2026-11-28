@@ -77,7 +77,8 @@ def registrar_recurso(
         return crear_recurso(
             db,
             id_establecimiento,
-            datos
+            datos,
+            id_operador=membresia.id_usuario
         )
 
     except IntegrityError:
@@ -111,7 +112,8 @@ def registrar_recursos_masivos(
         return crear_recursos_masivos(
             db,
             id_establecimiento,
-            datos
+            datos,
+            id_operador=membresia.id_usuario
         )
 
     except IntegrityError:
@@ -211,7 +213,7 @@ def editar_recurso(
         )
 
     try:
-        return actualizar_recurso(db, recurso, datos)
+        return actualizar_recurso(db, recurso, datos, id_operador=membresia.id_usuario)
 
     except IntegrityError:
         db.rollback()
@@ -257,4 +259,4 @@ def desactivar_recurso_endpoint(
             detail="El recurso tiene reservas activas"
         )
 
-    return desactivar_recurso(db, recurso)
+    return desactivar_recurso(db, recurso, id_operador=membresia.id_usuario)

@@ -20,6 +20,8 @@ class ConfiguracionRespuesta(BaseModel):
     instrucciones_reserva: str | None
     modo_asignacion: Literal["manual", "automatica"]
 
+    tiempo_confirmacion_minutos: int
+
 
 class ConfiguracionActualizar(BaseModel):
 
@@ -59,3 +61,4 @@ class ConfiguracionActualizar(BaseModel):
     modo_asignacion: Literal[
         "manual", "automatica"
     ] | None = None
+    tiempo_confirmacion_minutos: int | None = Field(default=None, ge=1, le=10080)

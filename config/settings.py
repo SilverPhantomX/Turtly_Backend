@@ -48,31 +48,68 @@ class Settings(BaseSettings):
     # JWT
 
     JWT_SECRET_KEY: SecretStr
-    
+
     JWT_ALGORITHM: Literal["HS256"] = "HS256"
-    
+
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(
         default=15,
         ge=1,
         le=60
     )
-    
+
     JWT_ISSUER: str = Field(
         default="turtly-backend",
         min_length=1
     )
-    
+
     JWT_AUDIENCE: str = Field(
         default="turtly-api",
         min_length=1
     )
-    
+
     JWT_LEEWAY_SECONDS: int = Field(
         default=5,
         ge=0,
         le=30
     )
+    
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = Field(
+    default=30,
+    ge=1,
+    le=90
+    )
     # Configuracion de Pydantic
+    # Rate Limiting
+
+    RATE_LIMIT_ENABLED: bool = True
+
+    RATE_LIMIT_DEFAULT_REQUESTS: int = Field(
+        default=120,
+        ge=1
+    )
+
+    RATE_LIMIT_DEFAULT_SECONDS: int = Field(
+        default=60,
+        ge=1
+    )
+
+    RATE_LIMIT_MAX_KEYS: int = Field(
+        default=100000,
+        ge=1
+    )
+    EXPIRACION_ENABLED: bool = True
+
+    EXPIRACION_INTERVAL_SECONDS: int = Field(
+        default=30,
+        ge=5,
+        le=3600
+    )
+    
+    EXPIRACION_BATCH_SIZE: int = Field(
+        default=100,
+        ge=1,
+        le=1000
+    )
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -117,6 +154,11 @@ class Settings(BaseSettings):
             )
 
         if self.es_produccion:
+            
+            if not self.RATE_LIMIT_ENABLED:
+                raise ValueError(
+                    "Rate Limiting no puede estar desactivado en produccion"
+                )
 
             if self.APP_DEBUG:
 

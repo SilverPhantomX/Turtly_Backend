@@ -117,5 +117,6 @@ def editar_configuracion(
     return actualizar_configuracion(
         db,
         configuracion,
-        datos
+        datos,
+        id_operador=membresia.id_usuario
     )

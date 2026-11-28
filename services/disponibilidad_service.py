@@ -1,3 +1,4 @@
+from sqlalchemy import func as _func_expiracion
 from datetime import (
     date, datetime, time, timedelta, timezone
 )
@@ -162,7 +163,7 @@ def calcular_disponibilidad(
 
             Reserva.id_recurso.in_(ids_recursos),
 
-            Reserva.estado.in_(ESTADOS_OCUPADOS),
+            (Reserva.estado.in_(ESTADOS_OCUPADOS) & ((Reserva.estado == "Confirmada") | ((Reserva.fecha_inicio > _func_expiracion.statement_timestamp()) & (Reserva.fecha_expiracion.is_(None) | (Reserva.fecha_expiracion > _func_expiracion.statement_timestamp()))))),
 
             Reserva.fecha_inicio < termino_dia,
             Reserva.fecha_termino > inicio_dia

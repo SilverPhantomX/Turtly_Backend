@@ -10,3 +10,6 @@ from models.horario_model import HorarioRecurso
 from models.bloqueo_model import BloqueoHorario
 from models.reserva_model import Reserva
 from models.imagen_model import ImagenEstablecimiento
+from models.sesion_model import Sesion
+from models.refresh_token_model import RefreshToken
+from models.auditoria_model import EventoAuditoria

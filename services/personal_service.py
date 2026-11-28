@@ -14,6 +14,12 @@ from services.concurrencia_service import (
     bloquear_establecimiento
 )
 
+from services.auditoria_service import (
+    registrar_evento,
+    AccionAuditoria,
+    EntidadAuditoria
+)
+
 
 def obtener_personal(
     db: Session,
@@ -205,6 +211,22 @@ def agregar_personal(
 
         db.add(membresia)
 
+        db.flush()
+
+        registrar_evento(
+            db=db,
+            accion=AccionAuditoria.PERSONAL_AGREGADO,
+            entidad=EntidadAuditoria.MEMBRESIA,
+            id_entidad=membresia.id_membresia,
+            id_usuario=id_operador,
+            id_establecimiento=id_establecimiento,
+            detalles={
+                "id_usuario_afectado": membresia.id_usuario,
+                "rol_nuevo": membresia.rol,
+                "activo_nuevo": True
+            }
+        )
+
         return guardar_membresia(
             db,
             membresia
@@ -281,7 +303,25 @@ def cambiar_rol_personal(
                 detail="La membresía está inactiva"
             )
 
+        rol_anterior = integrante.rol
+
         integrante.rol = nuevo_rol
+
+        if rol_anterior != nuevo_rol:
+        
+            registrar_evento(
+                db=db,
+                accion=AccionAuditoria.PERSONAL_ROL_MODIFICADO,
+                entidad=EntidadAuditoria.MEMBRESIA,
+                id_entidad=integrante.id_membresia,
+                id_usuario=id_operador,
+                id_establecimiento=id_establecimiento,
+                detalles={
+                    "id_usuario_afectado": integrante.id_usuario,
+                    "rol_anterior": rol_anterior,
+                    "rol_nuevo": nuevo_rol
+                }
+            )
 
         return guardar_membresia(
             db,
@@ -335,8 +375,32 @@ def cambiar_estado_personal(
                 detail="La cuenta del usuario está inactiva"
             )
 
-        integrante.activo = activo
+        activo_anterior = integrante.activo
 
+        integrante.activo = activo
+        
+        if activo_anterior != activo:
+        
+            accion = (
+                AccionAuditoria.PERSONAL_REACTIVADO
+                if activo
+                else AccionAuditoria.PERSONAL_DESACTIVADO
+            )
+        
+            registrar_evento(
+                db=db,
+                accion=accion,
+                entidad=EntidadAuditoria.MEMBRESIA,
+                id_entidad=integrante.id_membresia,
+                id_usuario=id_operador,
+                id_establecimiento=id_establecimiento,
+                detalles={
+                    "id_usuario_afectado": integrante.id_usuario,
+                    "activo_anterior": activo_anterior,
+                    "activo_nuevo": activo
+                }
+            )
+        
         return guardar_membresia(
             db,
             integrante

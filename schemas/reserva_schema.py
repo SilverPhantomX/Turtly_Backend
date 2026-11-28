@@ -62,7 +62,7 @@ class ReservaRespuesta(BaseModel):
         "Cancelada",
         "Finalizada",
         "Rechazada",
-        "No asistió"
+        "No asistió", "Expirada"
     ]
 
     precio: Decimal
@@ -74,6 +74,9 @@ class ReservaRespuesta(BaseModel):
     fecha_confirmacion: datetime | None
     fecha_cancelacion: datetime | None
     motivo_cancelacion: str | None
+
+    fecha_expiracion: datetime | None = None
+    fecha_expirada: datetime | None = None
     
 class EstablecimientoReservaRespuesta(BaseModel):
 
@@ -122,6 +125,8 @@ class ResumenReservasRespuesta(BaseModel):
     rechazadas: int
     no_asistio: int
     proximas: int
+
+    expiradas: int = 0
     
 class ReservaCancelar(BaseModel):
 

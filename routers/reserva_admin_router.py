@@ -30,7 +30,7 @@ permiso_admin = requerir_roles("propietario", "administrador", "trabajador")
 @router.get("", response_model=list[ReservaAdminRespuesta])
 def listar_reservas_admin(
     id_establecimiento: int,
-    estado: Literal["Pendiente", "Confirmada", "Cancelada", "Finalizada", "Rechazada", "No asistió"] | None = None,
+    estado: Literal["Pendiente", "Confirmada", "Cancelada", "Finalizada", "Rechazada", "No asistió", "Expirada"] | None = None,
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
     id_recurso: int | None = Query(default=None, gt=0),
@@ -87,7 +87,13 @@ def cancelar_reserva_administrativa(
     membresia: Membresia = Depends(permiso_admin),
     db: Session = Depends(obtener_db)
 ):
-    return cancelar_reserva_admin(db, id_establecimiento, id_reserva, datos)
+    return cancelar_reserva_admin(
+    db,
+    id_establecimiento,
+    id_reserva,
+    datos,
+    id_operador=membresia.id_usuario
+)
 
 @router.patch(
     "/{id_reserva}/estado",
@@ -113,5 +119,6 @@ def cambiar_estado_reserva(
         db,
         id_establecimiento,
         id_reserva,
-        datos
+        datos,
+        id_operador=membresia.id_usuario
     )

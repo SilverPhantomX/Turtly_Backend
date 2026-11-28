@@ -27,14 +27,80 @@ from routers.reactivacion_router import (
     router as reactivacion_router,
     router_inactivos as establecimientos_inactivos_router
 )
+from routers.sesion_router import router as sesion_router
+from middleware.rate_limit import RateLimitMiddleware
+from middleware.request_id import RequestIDMiddleware
+
+from services.error_service import (
+    configurar_manejo_errores
+)
+from routers import auditoria_router
+import asyncio
+
+from threading import Event
+
+from contextlib import asynccontextmanager
+
+from workers.expiracion_worker import (
+    ejecutar_worker_expiracion
+)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    tarea_expiracion = None
+
+    detener = asyncio.Event()
+
+    detener_hilo = Event()
+
+    if (
+        settings.EXPIRACION_ENABLED
+        and settings.APP_ENV != "testing"
+    ):
+
+        tarea_expiracion = asyncio.create_task(
+            ejecutar_worker_expiracion(
+                detener,
+                detener_hilo
+            )
+        )
+
+    try:
+
+        yield
+
+    finally:
+
+        if tarea_expiracion is not None:
+
+            detener_hilo.set()
+
+            detener.set()
+
+            await tarea_expiracion
 
 
 app = FastAPI(
     title=settings.APP_NAME,
     debug=settings.APP_DEBUG,
     description="Sistema universal de reservas",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=lifespan
 )
+
+app.add_middleware(
+    RateLimitMiddleware,
+    enabled=(
+        settings.RATE_LIMIT_ENABLED
+        and settings.APP_ENV != "testing"
+    )
+)
+app.add_middleware(RequestIDMiddleware)
+configurar_manejo_errores(app)
+
+from routers.acceso_router import router as acceso_router
+app.include_router(acceso_router)
 app.include_router(auth_router)
 app.include_router(categoria_router)
 app.include_router(establecimiento_router)
@@ -53,6 +119,8 @@ app.include_router(imagen_router)
 app.include_router(personal_router)
 app.include_router(reactivacion_router)
 app.include_router(establecimientos_inactivos_router)
+app.include_router(sesion_router)
+app.include_router(auditoria_router.router)
 
 
 @app.get("/")

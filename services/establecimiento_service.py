@@ -1,3 +1,7 @@
+from services.auditoria_service import (
+    registrar_evento, AccionAuditoria, EntidadAuditoria
+)
+
 from fastapi import HTTPException
 from services.concurrencia_service import bloquear_establecimiento
 
@@ -52,6 +56,14 @@ def crear_establecimiento(
         db.add(membresia)
         db.add(configuracion)
 
+        registrar_evento(
+            db=db,
+            accion=AccionAuditoria.ESTABLECIMIENTO_CREADO,
+            entidad=EntidadAuditoria.ESTABLECIMIENTO,
+            id_entidad=establecimiento.id_establecimiento,
+            id_usuario=id_usuario,
+            id_establecimiento=establecimiento.id_establecimiento,
+        )
         db.commit()
 
     except Exception:
@@ -149,7 +161,7 @@ def obtener_establecimiento_privado(
     return db.scalar(consulta)
 
 
-def actualizar_establecimiento(db: Session, establecimiento: Establecimiento, datos: EstablecimientoActualizar):
+def actualizar_establecimiento(db: Session, establecimiento: Establecimiento, datos: EstablecimientoActualizar, *, id_operador: int):
     try:
         bloquear_establecimiento_activo(db, establecimiento.id_establecimiento)
         db.refresh(establecimiento)
@@ -159,9 +171,19 @@ def actualizar_establecimiento(db: Session, establecimiento: Establecimiento, da
             from models.reserva_model import Reserva
             if db.scalar(select(Reserva.id_reserva).where(Reserva.id_establecimiento == establecimiento.id_establecimiento, Reserva.estado.in_(["Pendiente", "Confirmada"]), Reserva.fecha_termino > datetime.now(timezone.utc)).limit(1)) is not None:
                 raise HTTPException(409, "No se puede cambiar la zona horaria con reservas activas")
+        hubo_cambios = any(getattr(establecimiento, campo) != valor for campo, valor in cambios.items())
         for campo, valor in cambios.items():
             setattr(establecimiento, campo, valor)
-        revisar_publicacion(db, establecimiento.id_establecimiento)
+        revisar_publicacion(db, establecimiento.id_establecimiento, id_operador=id_operador)
+        if hubo_cambios:
+            registrar_evento(
+                db=db,
+                accion=AccionAuditoria.ESTABLECIMIENTO_MODIFICADO,
+                entidad=EntidadAuditoria.ESTABLECIMIENTO,
+                id_entidad=establecimiento.id_establecimiento,
+                id_usuario=id_operador,
+                id_establecimiento=establecimiento.id_establecimiento,
+            )
         db.commit()
         db.refresh(establecimiento)
         return establecimiento
@@ -273,7 +295,7 @@ def verificar_requisitos_publicacion(
         "requisitos_pendientes": pendientes
     }
     
-def cambiar_publicacion(db: Session, establecimiento: Establecimiento, publicado: bool):
+def cambiar_publicacion(db: Session, establecimiento: Establecimiento, publicado: bool, *, id_operador: int):
     try:
         bloquear_establecimiento_activo(db, establecimiento.id_establecimiento)
         db.refresh(establecimiento)
@@ -281,7 +303,20 @@ def cambiar_publicacion(db: Session, establecimiento: Establecimiento, publicado
             requisitos = verificar_requisitos_publicacion(db, establecimiento)
             if not requisitos["puede_publicar"]:
                 raise HTTPException(409, detail={"mensaje": "No cumple los requisitos de publicación", "requisitos_pendientes": requisitos["requisitos_pendientes"]})
+        publicado_anterior = establecimiento.publicado
         establecimiento.publicado = publicado
+        if publicado_anterior != publicado:
+            accion = (AccionAuditoria.ESTABLECIMIENTO_PUBLICADO if publicado
+                      else AccionAuditoria.ESTABLECIMIENTO_DESPUBLICADO)
+            registrar_evento(
+                db=db,
+                accion=accion,
+                entidad=EntidadAuditoria.ESTABLECIMIENTO,
+                id_entidad=establecimiento.id_establecimiento,
+                id_usuario=id_operador,
+                id_establecimiento=establecimiento.id_establecimiento,
+                detalles={"publicado_anterior": publicado_anterior, "publicado_nuevo": publicado},
+            )
         db.commit()
         db.refresh(establecimiento)
         return establecimiento
@@ -300,7 +335,7 @@ def bloquear_establecimiento_activo(db: Session, id_establecimiento: int):
     return establecimiento
 
 
-def revisar_publicacion(db: Session, id_establecimiento: int):
+def revisar_publicacion(db: Session, id_establecimiento: int, *, id_operador: int | None = None):
     """Revisar cambios pendientes dentro de la misma transacción."""
     db.flush()
     establecimiento = db.get(Establecimiento, id_establecimiento)
@@ -309,3 +344,12 @@ def revisar_publicacion(db: Session, id_establecimiento: int):
     db.expire(establecimiento, ["categoria"])
     if not verificar_requisitos_publicacion(db, establecimiento)["puede_publicar"]:
         establecimiento.publicado = False
+        registrar_evento(
+            db=db,
+            accion=AccionAuditoria.ESTABLECIMIENTO_DESPUBLICADO,
+            entidad=EntidadAuditoria.ESTABLECIMIENTO,
+            id_entidad=establecimiento.id_establecimiento,
+            id_usuario=id_operador,
+            id_establecimiento=establecimiento.id_establecimiento,
+            detalles={"publicado_anterior": True, "publicado_nuevo": False},
+        )
