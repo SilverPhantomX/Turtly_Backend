@@ -7,7 +7,7 @@ from schemas.categoria_schema import CategoriaRespuesta
 
 class EstablecimientoCrear(BaseModel):
 
-    model_config = ConfigDict(str_strip_whitespace=True)
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     id_categoria: int = Field(gt=0)
 

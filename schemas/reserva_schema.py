@@ -30,11 +30,11 @@ class ReservaCrear(BaseModel):
     )
 
     motivo: str | None = Field(
-        default=None, max_length=1000
+        default=None, max_length=1000, pattern=r"^[^\x00]*$"
     )
 
     observaciones: str | None = Field(
-        default=None, max_length=2000
+        default=None, max_length=2000, pattern=r"^[^\x00]*$"
     )
 
 

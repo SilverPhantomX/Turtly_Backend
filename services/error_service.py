@@ -100,8 +100,15 @@ async def manejar_error_validacion(
 
     for error in exc.errors():
 
+        ubicacion = list(error["loc"])
+
+        # El nombre de un campo adicional proviene del cliente.
+        # No devolverlo: podria contener informacion sensible.
+        if error["type"] == "extra_forbidden" and ubicacion:
+            ubicacion[-1] = "campo_adicional"
+
         errores.append({
-            "loc": list(error["loc"]),
+            "loc": ubicacion,
             "msg": "Valor invalido",
             "type": error["type"]
         })

@@ -82,8 +82,8 @@ def registrar_establecimiento(
 )
 def listar_establecimientos(
     id_categoria: int | None = Query(default=None, gt=0),
-    nombre: str | None = Query(default=None, max_length=150),
-    ciudad: str | None = Query(default=None, max_length=100),
+    nombre: str | None = Query(default=None, max_length=150, pattern=r"^[^\x00]*$"),
+    ciudad: str | None = Query(default=None, max_length=100, pattern=r"^[^\x00]*$"),
     limite: int = Query(default=20, ge=1, le=100),
     desplazamiento: int = Query(default=0, ge=0),
     db: Session = Depends(obtener_db)
