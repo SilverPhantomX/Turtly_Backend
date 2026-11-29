@@ -166,17 +166,36 @@ class Settings(BaseSettings):
                     "APP_DEBUG no puede estar activo en produccion"
                 )
 
-            if self.DB_USER.lower() == "postgres":
+            if self.DB_USER.strip().lower() == "postgres":
 
                 raise ValueError(
                     "No utilizar el usuario postgres en produccion"
                 )
 
-            if self.DB_NAME.endswith("_test"):
+            if self.DB_NAME.strip().lower().endswith("_test"):
 
                 raise ValueError(
                     "No utilizar la base de pruebas en produccion"
                 )
+
+            if not self.DB_HOST.strip() or not self.DB_NAME.strip() or not self.DB_USER.strip():
+                raise ValueError("Datos de conexion incompletos en produccion")
+
+            if self.DB_USER.strip().lower() == "turtly_migraciones":
+                raise ValueError("El backend no debe utilizar el rol de migraciones")
+
+            if (self.MIGRATION_DB_USER is None) != (self.MIGRATION_DB_PASSWORD is None):
+                raise ValueError("Credenciales de migraciones incompletas")
+
+            if self.MIGRATION_DB_USER is not None:
+                usuario_migracion = self.MIGRATION_DB_USER.strip().lower()
+                clave_migracion = self.MIGRATION_DB_PASSWORD.get_secret_value()
+                if not usuario_migracion or not clave_migracion.strip():
+                    raise ValueError("Credenciales de migraciones vacias")
+                if usuario_migracion in {"postgres", self.DB_USER.strip().lower()}:
+                    raise ValueError("Rol de migraciones debe ser independiente y no superusuario postgres")
+                if clave_migracion == self.DB_PASSWORD.get_secret_value():
+                    raise ValueError("Las claves de backend y migraciones deben ser distintas")
 
         if self.APP_ENV == "testing":
 
