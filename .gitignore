@@ -2,10 +2,12 @@
 prueba_db.py
 *.sql
 prueba_seguridad.py
+
 # Variables de entorno
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # Entorno virtual
 .venv/
@@ -21,6 +23,7 @@ __pycache__/
 .coverage.*
 htmlcov/
 coverage.json
+.coverage.*
 
 # Registros
 logs/
@@ -32,3 +35,8 @@ logs/
 
 *.backup
 *.bak
+
+# Archivos SQL de instalación y datos ficticios
+!sql/
+!sql/Turtly_Database.sql
+!sql/Turtly_Datos_Ejemplo.sql
